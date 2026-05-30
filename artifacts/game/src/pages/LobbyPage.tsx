@@ -103,17 +103,17 @@ export default function LobbyPage({ gameState, errorMsg, onClearError, opponentL
       <div className="mt-16 w-full max-w-2xl grid grid-cols-2 gap-4 text-sm">
         <div className="bg-card/50 border border-red-900/40 rounded-xl p-4">
           <div className="text-red-400 font-bold mb-2">⬇ 낙하팀</div>
-          <p className="text-muted-foreground leading-relaxed">3D 오픈 월드 아레나에서 지면에 도달하면 승리. WASD로 이동하며 3단계 지형을 통과하세요.</p>
+          <p className="text-muted-foreground leading-relaxed">커다란 플랫폼 위에 착지하면 승리! 방어팀을 밀어내며 플랫폼으로 낙하하세요. 낙하팀도 E키로 공격 가능!</p>
           <div className="mt-3 space-y-1 text-xs text-muted-foreground/70">
             <div>노무현 — 봉하마을: 즉시 6칸 낙하</div>
             <div>이재명 — 진격: 3초간 넉백 무효</div>
             <div>문재인 — 평화: 5초간 낙하 감속</div>
-            <div>윤석열 — 계엄령: 지면 근처로 순간이동</div>
+            <div>윤석열 — 계엄령: 2초간 낙하 속도 3배</div>
           </div>
         </div>
         <div className="bg-card/50 border border-blue-900/40 rounded-xl p-4">
           <div className="text-blue-400 font-bold mb-2">🥊 방어팀</div>
-          <p className="text-muted-foreground leading-relaxed">60초 버티면 승리. WASD로 이동하고 점프(스페이스)로 지형을 오르며 낙하자를 직접 때려 위로 올리세요!</p>
+          <p className="text-muted-foreground leading-relaxed">60초 버티면 승리. 플랫폼 위에서 WASD+점프로 이동하며 낙하자를 때려 위로 올리세요. 플랫폼 끝으로 밀리면 추락!</p>
           <div className="mt-3 space-y-1 text-xs text-muted-foreground/70">
             <div>김대중 — 햇볕정책: 충격파 범위 넉업</div>
             <div>한동훈 — 수사개시: 순간이동 후 강타</div>
