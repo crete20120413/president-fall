@@ -103,11 +103,11 @@ export default function LobbyPage({ gameState, errorMsg, onClearError, opponentL
       <div className="mt-16 w-full max-w-2xl grid grid-cols-2 gap-4 text-sm">
         <div className="bg-card/50 border border-red-900/40 rounded-xl p-4">
           <div className="text-red-400 font-bold mb-2">⬇ 낙하팀</div>
-          <p className="text-muted-foreground leading-relaxed">커다란 플랫폼 위에 착지하면 승리! 방어팀을 밀어내며 플랫폼으로 낙하하세요. 낙하팀도 E키로 공격 가능!</p>
+          <p className="text-muted-foreground leading-relaxed">플랫폼 가장자리 밖으로 떨어지면 승리! 방어팀을 E키로 밀어내며 탈출하세요. 방어팀 공격을 피해 플랫폼 끝까지 달려가세요!</p>
           <div className="mt-3 space-y-1 text-xs text-muted-foreground/70">
-            <div>노무현 — 봉하마을: 즉시 6칸 낙하</div>
+            <div>노무현 — 봉하마을: 이동 방향으로 즉시 돌진</div>
             <div>이재명 — 진격: 3초간 넉백 무효</div>
-            <div>문재인 — 평화: 5초간 낙하 감속</div>
+            <div>문재인 — 평화: 4초간 이동속도 2배</div>
             <div>윤석열 — 계엄령: 2초간 낙하 속도 3배</div>
           </div>
         </div>

@@ -14,9 +14,9 @@ export interface TerrainBox {
 export const PLATFORM_BOX: TerrainBox = { id: "PLATFORM", cx: 0, cy: 0, cz: 0, hw: 11, hh: 0.5, hd: 11 };
 
 export const CHARACTERS = {
-  roh:  { name: "노무현", side: "faller"  as const, skillName: "봉하마을",  skillDesc: "즉시 6칸 아래로 순간 낙하",    cooldown: 14, color: "#ef4444" },
+  roh:  { name: "노무현", side: "faller"  as const, skillName: "봉하마을",  skillDesc: "이동 방향으로 즉시 돌진",      cooldown: 14, color: "#ef4444" },
   lee:  { name: "이재명", side: "faller"  as const, skillName: "진격",      skillDesc: "3초간 넉백 무효 (무적)",       cooldown: 20, color: "#f97316" },
-  moon: { name: "문재인", side: "faller"  as const, skillName: "평화",      skillDesc: "5초간 낙하 속도 대폭 감소",   cooldown: 12, color: "#eab308" },
+  moon: { name: "문재인", side: "faller"  as const, skillName: "평화",      skillDesc: "4초간 이동속도 2배 증가",      cooldown: 12, color: "#eab308" },
   yoon: { name: "윤석열", side: "faller"  as const, skillName: "계엄령",    skillDesc: "2초간 낙하 속도 3배 가속",    cooldown: 20, color: "#a855f7" },
   kim:  { name: "김대중", side: "blocker" as const, skillName: "햇볕정책",  skillDesc: "7칸 이내 충격파 — 강제 넉업", cooldown: 10, color: "#3b82f6" },
   han:  { name: "한동훈", side: "blocker" as const, skillName: "수사개시",  skillDesc: "낙하자에게 순간이동 후 강타",  cooldown: 15, color: "#22c55e" },
@@ -35,7 +35,7 @@ export interface FallerNetState {
   pos: Vec3;
   vel: Vec3;
   invincible: boolean;
-  slowed: boolean;
+  speedBoosted: boolean;
   gravReversed: boolean;
   fastFall: boolean;
   attacking: boolean;

@@ -104,7 +104,7 @@ interface CharProps {
   charKey: CharacterKey | null;
   role: Role;
   effects: {
-    invincible?: boolean; slowed?: boolean; gravReversed?: boolean; fastFall?: boolean;
+    invincible?: boolean; speedBoosted?: boolean; gravReversed?: boolean; fastFall?: boolean;
     attacking?: boolean; powerBuff?: boolean; respawning?: boolean;
   };
 }
@@ -141,7 +141,7 @@ function CharMesh({ pos, charKey, role, effects }: CharProps) {
   const bodyColor = effects.invincible ? "#fbbf24"
     : effects.gravReversed ? "#c084fc"
     : effects.fastFall ? "#f97316"
-    : effects.slowed ? "#86efac"
+    : effects.speedBoosted ? "#22d3ee"
     : effects.attacking ? "#ff6b6b"
     : baseColor;
 
@@ -211,6 +211,11 @@ function CharMesh({ pos, charKey, role, effects }: CharProps) {
       {effects.fastFall && (
         <Html position={[0, -0.4, 0]} center style={{ pointerEvents: "none" }}>
           <div style={{ fontSize: "16px", filter: "drop-shadow(0 0 4px #ea580c)" }}>⚡</div>
+        </Html>
+      )}
+      {effects.speedBoosted && (
+        <Html position={[0, -0.4, 0]} center style={{ pointerEvents: "none" }}>
+          <div style={{ fontSize: "16px", filter: "drop-shadow(0 0 4px #22d3ee)" }}>💨</div>
         </Html>
       )}
       {effects.powerBuff && (
@@ -363,7 +368,7 @@ function GameScene({ stateRef, myRole }: { stateRef: React.RefObject<GameState |
         role="faller"
         effects={{
           invincible: state.faller.invincible,
-          slowed: state.faller.slowed,
+          speedBoosted: state.faller.speedBoosted,
           gravReversed: state.faller.gravReversed,
           fastFall: state.faller.fastFall,
           attacking: state.faller.attacking,
@@ -535,8 +540,8 @@ function GameHUD({ gameState, myRole, onSkill, onAttack }: {
         {gameState.faller.invincible && (
           <div style={{ background: "rgba(251,191,36,0.85)", color: "#1c1917", fontSize: 11, fontWeight: "bold", padding: "3px 8px", borderRadius: 6 }}>⭐ 무적 중</div>
         )}
-        {gameState.faller.slowed && (
-          <div style={{ background: "rgba(34,197,94,0.85)", color: "#052e16", fontSize: 11, fontWeight: "bold", padding: "3px 8px", borderRadius: 6 }}>🍃 슬로우 낙하</div>
+        {gameState.faller.speedBoosted && (
+          <div style={{ background: "rgba(34,211,238,0.85)", color: "#083344", fontSize: 11, fontWeight: "bold", padding: "3px 8px", borderRadius: 6 }}>💨 이동속도 2배!</div>
         )}
         {gameState.faller.gravReversed && (
           <div style={{ background: "rgba(192,132,252,0.9)", color: "#1a0533", fontSize: 11, fontWeight: "bold", padding: "3px 8px", borderRadius: 6 }}>⬆ 중력 역전!</div>

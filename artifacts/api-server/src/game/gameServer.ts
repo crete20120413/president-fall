@@ -13,7 +13,7 @@ const BASIC_ATTACK_CD = 1100;
 const ROUND_DURATION = 60;
 const ARENA_HALF = 22;
 const FRAME_MS = Math.round(1000 / 30);
-const VICTORY_Y = 0.9; // faller lands on/near platform top
+const FALL_WIN_Y = -2.5; // faller goes below this → faller wins (fell off platform edge)
 
 // --- Single platform ---
 const PLATFORM = { cx: 0, cy: 0, cz: 0, hw: 11, hh: 0.5, hd: 11 };
@@ -22,7 +22,7 @@ const PLATFORM = { cx: 0, cy: 0, cz: 0, hw: 11, hh: 0.5, hd: 11 };
 export const CHARACTERS = {
   roh:  { name: "노무현", side: "faller",  skillName: "봉하마을",  skillDesc: "즉시 6칸 아래로 순간 낙하",     cooldown: 14000 },
   lee:  { name: "이재명", side: "faller",  skillName: "진격",      skillDesc: "3초간 넉백 무효 (무적)",        cooldown: 20000 },
-  moon: { name: "문재인", side: "faller",  skillName: "평화",      skillDesc: "5초간 낙하 속도 대폭 감소",    cooldown: 12000 },
+  moon: { name: "문재인", side: "faller",  skillName: "평화",      skillDesc: "4초간 이동속도 2배 증가",       cooldown: 12000 },
   yoon: { name: "윤석열", side: "faller",  skillName: "계엄령",    skillDesc: "2초간 낙하 속도 3배 가속",     cooldown: 20000 },
   kim:  { name: "김대중", side: "blocker", skillName: "햇볕정책",  skillDesc: "7칸 이내 충격파 — 강제 넉업",  cooldown: 10000 },
   han:  { name: "한동훈", side: "blocker", skillName: "수사개시",  skillDesc: "낙하자에게 순간이동 후 강타",   cooldown: 15000 },
@@ -38,7 +38,7 @@ interface Vec3 { x: number; y: number; z: number; }
 
 interface FallerState {
   pos: Vec3; vel: Vec3; onGround: boolean;
-  invincibleUntil: number; slowedUntil: number; gravReversedUntil: number;
+  invincibleUntil: number; speedBoostedUntil: number; gravReversedUntil: number;
   fastFallUntil: number;
   attackingUntil: number; attackCooldownUntil: number;
 }
@@ -98,10 +98,10 @@ function applyPlatformCollision(pos: Vec3, vel: Vec3, prevY: number): boolean {
 
 function resetFaller(): FallerState {
   return {
-    pos: { x: 0, y: 14, z: 0 },
+    pos: { x: 0, y: 1.5, z: 0 },   // starts ON the platform surface
     vel: { x: 0, y: 0, z: 0 },
-    onGround: false,
-    invincibleUntil: 0, slowedUntil: 0, gravReversedUntil: 0,
+    onGround: true,
+    invincibleUntil: 0, speedBoostedUntil: 0, gravReversedUntil: 0,
     fastFallUntil: 0,
     attackingUntil: 0, attackCooldownUntil: 0,
   };
@@ -137,7 +137,7 @@ export function attachGameServer(httpServer: HttpServer): void {
       faller: {
         pos: room.faller.pos, vel: room.faller.vel,
         invincible: room.faller.invincibleUntil > now,
-        slowed: room.faller.slowedUntil > now,
+        speedBoosted: room.faller.speedBoostedUntil > now,
         gravReversed: room.faller.gravReversedUntil > now,
         fastFall: room.faller.fastFallUntil > now,
         attacking: room.faller.attackingUntil > now,
@@ -200,21 +200,20 @@ export function attachGameServer(httpServer: HttpServer): void {
     const f = room.faller;
     const b = room.blocker;
 
-    const slowed = f.slowedUntil > now;
+    const speedBoosted = f.speedBoostedUntil > now;
     const gravReversed = f.gravReversedUntil > now;
     const fastFall = f.fastFallUntil > now;
+    const speed = speedBoosted ? MOVE_SPEED * 2.0 : MOVE_SPEED;
 
     // --- Faller: horizontal ---
-    f.vel.x = (fi.left ? -1 : fi.right ? 1 : 0) * MOVE_SPEED;
-    f.vel.z = (fi.forward ? -1 : fi.back ? 1 : 0) * MOVE_SPEED;
+    f.vel.x = (fi.left ? -1 : fi.right ? 1 : 0) * speed;
+    f.vel.z = (fi.forward ? -1 : fi.back ? 1 : 0) * speed;
 
     // --- Faller: vertical gravity ---
     if (gravReversed) {
       f.vel.y = Math.min(f.vel.y - GRAVITY * 2.0, -MAX_FALL);
     } else if (fastFall) {
       f.vel.y = Math.max(f.vel.y + GRAVITY * 3.0, MAX_FALL * 3.0);
-    } else if (slowed) {
-      f.vel.y = Math.max(f.vel.y + GRAVITY * 0.15, MAX_FALL * 0.18);
     } else {
       f.vel.y = Math.max(f.vel.y + GRAVITY, MAX_FALL);
     }
@@ -224,8 +223,8 @@ export function attachGameServer(httpServer: HttpServer): void {
     f.pos.z = clamp(f.pos.z + f.vel.z, -ARENA_HALF, ARENA_HALF);
     f.pos.y += f.vel.y;
 
-    // Victory: faller lands on platform
-    if (!gravReversed && f.pos.y <= VICTORY_Y) { endRound(room, "faller"); return; }
+    // Victory: faller fell OFF the platform edge and dropped below
+    if (f.pos.y < FALL_WIN_Y) { endRound(room, "faller"); return; }
 
     f.onGround = applyPlatformCollision(f.pos, f.vel, prevFY);
 
@@ -415,16 +414,20 @@ export function attachGameServer(httpServer: HttpServer): void {
 
       if (me.role === "faller") {
         switch (me.characterKey) {
-          case "roh": // Instant 6-unit drop
-            f.pos.y = Math.max(f.pos.y - 6, VICTORY_Y + 0.5);
-            f.vel.y = MAX_FALL;
+          case "roh": { // Burst dash in movement direction toward edge
+            const fi2 = room.fallerInput;
+            const dashX = fi2.right ? 1 : fi2.left ? -1 : 0;
+            const dashZ = fi2.back ? 1 : fi2.forward ? -1 : 0;
+            const dl = Math.sqrt(dashX * dashX + dashZ * dashZ) || 1;
+            f.vel.x = (dashX / dl) * 0.85;
+            f.vel.z = (dashZ / dl) * 0.85;
             break;
+          }
           case "lee": // 3s invincible
             f.invincibleUntil = now + 3000;
             break;
-          case "moon": // 5s slow fall
-            f.slowedUntil = now + 5000;
-            f.vel.y = Math.max(f.vel.y, MAX_FALL * 0.18);
+          case "moon": // 4s speed boost
+            f.speedBoostedUntil = now + 4000;
             break;
           case "yoon": // 2s fast fall (3× speed)
             f.fastFallUntil = now + 2000;
