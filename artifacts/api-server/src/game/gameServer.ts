@@ -2,121 +2,125 @@ import { Server as SocketServer } from "socket.io";
 import type { Server as HttpServer } from "http";
 import { logger } from "../lib/logger";
 
-const GAME_WIDTH = 500;
-const GAME_HEIGHT = 700;
-const FALLER_WIDTH = 40;
-const FALLER_HEIGHT = 50;
-const ROUND_DURATION = 45;
-const PLATFORM_WIDTH = 120;
-const PLATFORM_NORMAL_MS = 8000;
-const PLATFORM_IRON_MS = 20000;
-const MAX_PLATFORMS = 12;
-const GRAVITY = 0.38;
-const GRAVITY_SLOWED = 0.12;
-const MAX_VY = 9;
-const MAX_VY_SLOWED = 2.5;
-const HORIZONTAL_SPEED = 4;
-const VICTORY_Y = GAME_HEIGHT - FALLER_HEIGHT - 25;
+// --- Physics constants ---
+const GRAVITY = -0.006;
+const MAX_FALL = -0.38;
+const MOVE_SPEED = 0.16;
+const JUMP_FORCE = 0.30;
+const KNOCKUP_BASE = 0.40;
+const ATTACK_RANGE = 3.8;
+const BASIC_ATTACK_CD = 1200;
+const ROUND_DURATION = 60;
+const ARENA_HALF = 18.5;
 const FRAME_MS = Math.round(1000 / 30);
+const VICTORY_Y = 0.4;
+
+// --- Static terrain (must match frontend TERRAIN_BOXES) ---
+const TERRAIN = [
+  { id: "L3", cx: -5.5, cy: 10, cz: 0,   hw: 13.5, hh: 0.5, hd: 19 },
+  { id: "L2", cx: 0,   cy: 6,  cz: -5.5, hw: 19,   hh: 0.5, hd: 13.5 },
+  { id: "L1", cx: 5.5, cy: 2.5, cz: 0,   hw: 13.5, hh: 0.5, hd: 19 },
+];
 
 export const CHARACTERS = {
-  roh:  { name: "노무현", side: "faller",   skillName: "봉하마을",  skillDesc: "순간 150px 낙하",         cooldown: 15000 },
-  lee:  { name: "이재명", side: "faller",   skillName: "진격",      skillDesc: "3초간 무적 (플랫폼 통과)", cooldown: 20000 },
-  moon: { name: "문재인", side: "faller",   skillName: "평화",      skillDesc: "5초간 낙하 속도 감소",     cooldown: 12000 },
-  yoon: { name: "윤석열", side: "faller",   skillName: "계엄령",    skillDesc: "모든 플랫폼 파괴",         cooldown: 25000 },
-  kim:  { name: "김대중", side: "blocker",  skillName: "햇볕정책",  skillDesc: "넓은 플랫폼(250px) 설치",  cooldown: 10000 },
-  han:  { name: "한동훈", side: "blocker",  skillName: "수사개시",  skillDesc: "3개 플랫폼 동시 설치",     cooldown: 15000 },
-  chun: { name: "전두환", side: "blocker",  skillName: "쿠데타",    skillDesc: "2.5초간 낙하 강제 정지",   cooldown: 20000 },
-  park: { name: "박정희", side: "blocker",  skillName: "철권통치",  skillDesc: "다음 플랫폼 지속 20초",    cooldown: 12000 },
+  roh:  { name: "노무현", side: "faller",  skillName: "봉하마을",  skillDesc: "즉시 6칸 아래로 순간 낙하",     cooldown: 15000 },
+  lee:  { name: "이재명", side: "faller",  skillName: "진격",      skillDesc: "3초간 넉백 무효 (무적)",        cooldown: 20000 },
+  moon: { name: "문재인", side: "faller",  skillName: "평화",      skillDesc: "5초간 낙하 속도 대폭 감소",    cooldown: 12000 },
+  yoon: { name: "윤석열", side: "faller",  skillName: "계엄령",    skillDesc: "지면 근처로 즉시 순간이동",    cooldown: 25000 },
+  kim:  { name: "김대중", side: "blocker", skillName: "햇볕정책",  skillDesc: "7칸 이내 충격파 — 강제 넉업",  cooldown: 10000 },
+  han:  { name: "한동훈", side: "blocker", skillName: "수사개시",  skillDesc: "낙하자에게 순간이동 후 강타",   cooldown: 15000 },
+  chun: { name: "전두환", side: "blocker", skillName: "쿠데타",    skillDesc: "2초간 낙하자 중력 역전 (위로)", cooldown: 20000 },
+  park: { name: "박정희", side: "blocker", skillName: "철권통치",  skillDesc: "다음 공격 3배 넉업력",          cooldown: 12000 },
 } as const;
 
 export type CharacterKey = keyof typeof CHARACTERS;
 export type Role = "faller" | "blocker";
 export type Phase = "waiting" | "select" | "playing" | "round-end" | "match-end";
 
-interface PlayerInfo {
-  socketId: string;
-  role: Role | null;
-  characterKey: CharacterKey | null;
-  ready: boolean;
-  skillCooldownUntil: number;
-  ironFistPending: boolean;
-}
+interface Vec3 { x: number; y: number; z: number; }
 
 interface FallerState {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  frozenUntil: number;
-  invincibleUntil: number;
-  slowedUntil: number;
+  pos: Vec3; vel: Vec3; onGround: boolean;
+  invincibleUntil: number; slowedUntil: number; gravReversedUntil: number;
 }
 
-interface Platform {
-  id: string;
-  x: number;
-  y: number;
-  width: number;
-  expiresAt: number;
-  isIron: boolean;
+interface BlockerState {
+  pos: Vec3; vel: Vec3; onGround: boolean;
+  attackingUntil: number; attackCooldownUntil: number; powerBuffActive: boolean;
 }
+
+interface PlayerInfo {
+  socketId: string; role: Role | null; characterKey: CharacterKey | null;
+  ready: boolean; skillCooldownUntil: number;
+}
+
+interface FallerInput { forward: boolean; back: boolean; left: boolean; right: boolean; }
+interface BlockerInput { forward: boolean; back: boolean; left: boolean; right: boolean; }
 
 interface Room {
   code: string;
   players: PlayerInfo[];
   phase: Phase;
   faller: FallerState;
-  platforms: Platform[];
+  blocker: BlockerState;
   roundStartTime: number;
   scores: { faller: number; blocker: number };
   currentRound: number;
   roundWinner: Role | null;
   matchWinner: Role | null;
-  fallerInput: { left: boolean; right: boolean };
+  fallerInput: FallerInput;
+  blockerInput: BlockerInput;
   gameLoop: ReturnType<typeof setInterval> | null;
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+function dist3(a: Vec3, b: Vec3): number {
+  const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
+}
+
+function applyTerrainCollision(pos: Vec3, vel: Vec3, prevY: number): boolean {
+  if (vel.y > 0) return false; // moving up — no landing
+  for (const box of TERRAIN) {
+    const top = box.cy + box.hh;
+    if (prevY >= top && pos.y <= top) {
+      if (Math.abs(pos.x - box.cx) < box.hw + 0.45 && Math.abs(pos.z - box.cz) < box.hd + 0.45) {
+        pos.y = top;
+        vel.y = 0;
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function resetFaller(): FallerState {
+  return {
+    pos: { x: 0, y: 15, z: 0 },
+    vel: { x: 0, y: 0, z: 0 },
+    onGround: false,
+    invincibleUntil: 0, slowedUntil: 0, gravReversedUntil: 0,
+  };
+}
+
+function resetBlocker(): BlockerState {
+  return {
+    pos: { x: 4, y: 0, z: 4 },
+    vel: { x: 0, y: 0, z: 0 },
+    onGround: true,
+    attackingUntil: 0, attackCooldownUntil: 0, powerBuffActive: false,
+  };
 }
 
 function generateCode(): string {
   return Math.random().toString(36).substring(2, 7).toUpperCase();
 }
 
-function resetFaller(): FallerState {
-  return { x: GAME_WIDTH / 2 - FALLER_WIDTH / 2, y: 30, vx: 0, vy: 0, frozenUntil: 0, invincibleUntil: 0, slowedUntil: 0 };
-}
-
-function makeClientState(room: Room, socketId: string) {
-  const now = Date.now();
-  return {
-    code: room.code,
-    phase: room.phase,
-    faller: room.faller,
-    platforms: room.platforms.filter(p => p.expiresAt > now),
-    roundTimer: room.phase === "playing"
-      ? Math.max(0, ROUND_DURATION - (now - room.roundStartTime) / 1000)
-      : ROUND_DURATION,
-    scores: room.scores,
-    currentRound: room.currentRound,
-    roundWinner: room.roundWinner,
-    matchWinner: room.matchWinner,
-    players: room.players.map(p => ({
-      socketId: p.socketId,
-      role: p.role,
-      characterKey: p.characterKey,
-      ready: p.ready,
-      skillCooldown: Math.max(0, (p.skillCooldownUntil - now) / 1000),
-      ironFistPending: p.ironFistPending,
-    })),
-    mySocketId: socketId,
-  };
-}
-
 export function attachGameServer(httpServer: HttpServer): void {
-  const io = new SocketServer(httpServer, {
-    path: "/ws",
-    cors: { origin: "*" },
-  });
-
+  const io = new SocketServer(httpServer, { path: "/ws", cors: { origin: "*" } });
   const rooms = new Map<string, Room>();
 
   function roomOf(sid: string): Room | undefined {
@@ -124,79 +128,119 @@ export function attachGameServer(httpServer: HttpServer): void {
     return undefined;
   }
 
-  function broadcast(room: Room): void {
+  function makeClientState(room: Room, socketId: string) {
+    const now = Date.now();
+    return {
+      code: room.code, phase: room.phase,
+      faller: {
+        pos: room.faller.pos, vel: room.faller.vel,
+        invincible: room.faller.invincibleUntil > now,
+        slowed: room.faller.slowedUntil > now,
+        gravReversed: room.faller.gravReversedUntil > now,
+      },
+      blocker: {
+        pos: room.blocker.pos, vel: room.blocker.vel,
+        attacking: room.blocker.attackingUntil > now,
+        powerBuff: room.blocker.powerBuffActive,
+      },
+      roundTimer: room.phase === "playing"
+        ? Math.max(0, ROUND_DURATION - (now - room.roundStartTime) / 1000) : ROUND_DURATION,
+      scores: room.scores, currentRound: room.currentRound,
+      roundWinner: room.roundWinner, matchWinner: room.matchWinner,
+      players: room.players.map(p => ({
+        socketId: p.socketId, role: p.role, characterKey: p.characterKey,
+        ready: p.ready, skillCooldown: Math.max(0, (p.skillCooldownUntil - now) / 1000),
+        powerBuffActive: p.role === "blocker" ? room.blocker.powerBuffActive : false,
+      })),
+      mySocketId: socketId,
+    };
+  }
+
+  function broadcast(room: Room) {
     for (const p of room.players) io.to(p.socketId).emit("room_state", makeClientState(room, p.socketId));
   }
 
-  function endRound(room: Room, winner: Role): void {
+  function endRound(room: Room, winner: Role) {
     room.roundWinner = winner;
     room.scores[winner]++;
     if (room.gameLoop) { clearInterval(room.gameLoop); room.gameLoop = null; }
     if (room.scores.faller >= 2 || room.scores.blocker >= 2) {
-      room.phase = "match-end";
-      room.matchWinner = winner;
+      room.phase = "match-end"; room.matchWinner = winner;
     } else {
-      room.phase = "round-end";
-      room.currentRound++;
+      room.phase = "round-end"; room.currentRound++;
     }
     broadcast(room);
   }
 
-  function startRound(room: Room): void {
+  function startRound(room: Room) {
     room.phase = "playing";
     room.faller = resetFaller();
-    room.platforms = [];
+    room.blocker = resetBlocker();
     room.roundWinner = null;
-    room.fallerInput = { left: false, right: false };
+    room.fallerInput = { forward: false, back: false, left: false, right: false };
+    room.blockerInput = { forward: false, back: false, left: false, right: false };
     room.roundStartTime = Date.now();
-    for (const p of room.players) { p.skillCooldownUntil = 0; p.ironFistPending = false; p.ready = false; }
+    for (const p of room.players) { p.skillCooldownUntil = 0; p.ready = false; }
     if (room.gameLoop) clearInterval(room.gameLoop);
     room.gameLoop = setInterval(() => tick(room), FRAME_MS);
     broadcast(room);
   }
 
-  function tick(room: Room): void {
+  function tick(room: Room) {
     const now = Date.now();
-    room.platforms = room.platforms.filter(p => p.expiresAt > now);
-
     if ((now - room.roundStartTime) / 1000 >= ROUND_DURATION) { endRound(room, "blocker"); return; }
 
+    const fi = room.fallerInput;
+    const bi = room.blockerInput;
     const f = room.faller;
-    const frozen = f.frozenUntil > now;
-    const invincible = f.invincibleUntil > now;
+    const b = room.blocker;
+
     const slowed = f.slowedUntil > now;
+    const gravReversed = f.gravReversedUntil > now;
 
-    if (!frozen) {
-      const grav = slowed ? GRAVITY_SLOWED : GRAVITY;
-      const maxVy = slowed ? MAX_VY_SLOWED : MAX_VY;
-      f.vy = Math.min(f.vy + grav, maxVy);
-      f.vx = room.fallerInput.left ? -HORIZONTAL_SPEED : room.fallerInput.right ? HORIZONTAL_SPEED : 0;
+    // --- Faller: horizontal ---
+    f.vel.x = (fi.left ? -1 : fi.right ? 1 : 0) * MOVE_SPEED;
+    f.vel.z = (fi.forward ? -1 : fi.back ? 1 : 0) * MOVE_SPEED;
 
-      if (!invincible) {
-        const prevBottom = f.y + FALLER_HEIGHT;
-        const nextBottom = f.y + f.vy + FALLER_HEIGHT;
-        for (const plat of room.platforms) {
-          const pLeft = plat.x - plat.width / 2;
-          const pRight = plat.x + plat.width / 2;
-          if (f.x + FALLER_WIDTH <= pLeft || f.x >= pRight) continue;
-          if (f.vy > 0 && prevBottom <= plat.y + 4 && nextBottom >= plat.y) {
-            f.y = plat.y - FALLER_HEIGHT;
-            f.vy = 0;
-            break;
-          }
-        }
-      }
-
-      f.x += f.vx;
-      f.y += f.vy;
-      f.x = Math.max(0, Math.min(GAME_WIDTH - FALLER_WIDTH, f.x));
-
-      if (f.y + FALLER_HEIGHT >= VICTORY_Y) { endRound(room, "faller"); return; }
+    // --- Faller: vertical gravity ---
+    if (gravReversed) {
+      f.vel.y = Math.min(f.vel.y - GRAVITY * 1.8, -MAX_FALL);
+    } else if (slowed) {
+      f.vel.y = Math.max(f.vel.y + GRAVITY * 0.18, MAX_FALL * 0.22);
+    } else {
+      f.vel.y = Math.max(f.vel.y + GRAVITY, MAX_FALL);
     }
+
+    const prevFY = f.pos.y;
+    f.pos.x = clamp(f.pos.x + f.vel.x, -ARENA_HALF, ARENA_HALF);
+    f.pos.z = clamp(f.pos.z + f.vel.z, -ARENA_HALF, ARENA_HALF);
+    f.pos.y += f.vel.y;
+
+    // Victory: faller reaches ground
+    if (!gravReversed && f.pos.y <= VICTORY_Y) { endRound(room, "faller"); return; }
+
+    f.onGround = applyTerrainCollision(f.pos, f.vel, prevFY);
+    if (f.pos.y < 0) { f.pos.y = 0; f.vel.y = 0; }
+
+    // --- Blocker: horizontal ---
+    b.vel.x = (bi.left ? -1 : bi.right ? 1 : 0) * MOVE_SPEED;
+    b.vel.z = (bi.forward ? -1 : bi.back ? 1 : 0) * MOVE_SPEED;
+
+    // Blocker gravity
+    b.vel.y = Math.max(b.vel.y + GRAVITY, MAX_FALL);
+
+    const prevBY = b.pos.y;
+    b.pos.x = clamp(b.pos.x + b.vel.x, -ARENA_HALF, ARENA_HALF);
+    b.pos.z = clamp(b.pos.z + b.vel.z, -ARENA_HALF, ARENA_HALF);
+    b.pos.y += b.vel.y;
+
+    b.onGround = applyTerrainCollision(b.pos, b.vel, prevBY);
+    if (b.pos.y <= 0) { b.pos.y = 0; b.vel.y = 0; b.onGround = true; }
 
     for (const p of room.players) io.to(p.socketId).emit("game_tick", makeClientState(room, p.socketId));
   }
 
+  // ---- Socket events ----
   io.on("connection", socket => {
     logger.info({ sid: socket.id }, "Socket connected");
 
@@ -205,10 +249,13 @@ export function attachGameServer(httpServer: HttpServer): void {
       while (rooms.has(code)) code = generateCode();
       const room: Room = {
         code, phase: "waiting",
-        players: [{ socketId: socket.id, role: null, characterKey: null, ready: false, skillCooldownUntil: 0, ironFistPending: false }],
-        faller: resetFaller(), platforms: [], roundStartTime: 0,
-        scores: { faller: 0, blocker: 0 }, currentRound: 1,
-        roundWinner: null, matchWinner: null, fallerInput: { left: false, right: false }, gameLoop: null,
+        players: [{ socketId: socket.id, role: null, characterKey: null, ready: false, skillCooldownUntil: 0 }],
+        faller: resetFaller(), blocker: resetBlocker(),
+        roundStartTime: 0, scores: { faller: 0, blocker: 0 },
+        currentRound: 1, roundWinner: null, matchWinner: null,
+        fallerInput: { forward: false, back: false, left: false, right: false },
+        blockerInput: { forward: false, back: false, left: false, right: false },
+        gameLoop: null,
       };
       rooms.set(code, room);
       socket.join(code);
@@ -220,7 +267,7 @@ export function attachGameServer(httpServer: HttpServer): void {
       if (!room) { socket.emit("error_msg", "방을 찾을 수 없습니다."); return; }
       if (room.players.length >= 2) { socket.emit("error_msg", "방이 가득 찼습니다."); return; }
       if (room.phase !== "waiting") { socket.emit("error_msg", "이미 게임이 시작된 방입니다."); return; }
-      room.players.push({ socketId: socket.id, role: null, characterKey: null, ready: false, skillCooldownUntil: 0, ironFistPending: false });
+      room.players.push({ socketId: socket.id, role: null, characterKey: null, ready: false, skillCooldownUntil: 0 });
       socket.join(room.code);
       room.phase = "select";
       broadcast(room);
@@ -234,9 +281,7 @@ export function attachGameServer(httpServer: HttpServer): void {
       const other = room.players.find(p => p.socketId !== socket.id);
       if (other?.role === role) { socket.emit("error_msg", "상대방이 이미 해당 역할을 선택했습니다."); return; }
       const me = room.players.find(p => p.socketId === socket.id)!;
-      me.role = role;
-      me.characterKey = characterKey;
-      me.ready = false;
+      me.role = role; me.characterKey = characterKey; me.ready = false;
       broadcast(room);
     });
 
@@ -250,35 +295,60 @@ export function attachGameServer(httpServer: HttpServer): void {
         const roles = room.players.map(p => p.role);
         if (roles.includes("faller") && roles.includes("blocker")) { startRound(room); return; }
         socket.emit("error_msg", "낙하팀과 방어팀이 각각 1명씩 있어야 합니다.");
-        me.ready = false;
-        return;
+        me.ready = false; return;
       }
       broadcast(room);
     });
 
-    socket.on("faller_input", (input: { left: boolean; right: boolean }) => {
+    socket.on("faller_input", (input: FallerInput) => {
       const room = roomOf(socket.id);
       if (!room || room.phase !== "playing") return;
       const me = room.players.find(p => p.socketId === socket.id);
       if (me?.role === "faller") room.fallerInput = input;
     });
 
-    socket.on("place_platform", ({ x, y }: { x: number; y: number }) => {
+    socket.on("blocker_input", (input: BlockerInput) => {
+      const room = roomOf(socket.id);
+      if (!room || room.phase !== "playing") return;
+      const me = room.players.find(p => p.socketId === socket.id);
+      if (me?.role === "blocker") room.blockerInput = input;
+    });
+
+    socket.on("blocker_jump", () => {
+      const room = roomOf(socket.id);
+      if (!room || room.phase !== "playing") return;
+      const me = room.players.find(p => p.socketId === socket.id);
+      if (me?.role === "blocker" && room.blocker.onGround) {
+        room.blocker.vel.y = JUMP_FORCE;
+        room.blocker.onGround = false;
+      }
+    });
+
+    socket.on("basic_attack", () => {
       const room = roomOf(socket.id);
       if (!room || room.phase !== "playing") return;
       const me = room.players.find(p => p.socketId === socket.id);
       if (me?.role !== "blocker") return;
-      if (room.platforms.length >= MAX_PLATFORMS) return;
-      const isIron = me.ironFistPending;
-      if (isIron) me.ironFistPending = false;
-      room.platforms.push({
-        id: `${Date.now()}-${Math.random()}`,
-        x: Math.max(60, Math.min(GAME_WIDTH - 60, x)),
-        y: Math.max(50, Math.min(GAME_HEIGHT - 50, y)),
-        width: PLATFORM_WIDTH,
-        expiresAt: Date.now() + (isIron ? PLATFORM_IRON_MS : PLATFORM_NORMAL_MS),
-        isIron,
-      });
+      const now = Date.now();
+      const b = room.blocker;
+      if (b.attackCooldownUntil > now) return;
+
+      const d = dist3(b.pos, room.faller.pos);
+      b.attackingUntil = now + 350;
+      b.attackCooldownUntil = now + (d <= ATTACK_RANGE ? BASIC_ATTACK_CD : BASIC_ATTACK_CD * 0.6);
+
+      if (d <= ATTACK_RANGE && room.faller.invincibleUntil <= now) {
+        const knockup = b.powerBuffActive ? KNOCKUP_BASE * 3.2 : KNOCKUP_BASE;
+        b.powerBuffActive = false;
+        room.faller.vel.y = knockup;
+        // Small lateral repulsion
+        const dx = room.faller.pos.x - b.pos.x;
+        const dz = room.faller.pos.z - b.pos.z;
+        const hlen = Math.sqrt(dx * dx + dz * dz) || 1;
+        room.faller.vel.x += (dx / hlen) * 0.08;
+        room.faller.vel.z += (dz / hlen) * 0.08;
+      }
+      broadcast(room);
     });
 
     socket.on("use_skill", () => {
@@ -290,29 +360,66 @@ export function attachGameServer(httpServer: HttpServer): void {
       if (me.skillCooldownUntil > now) return;
       const charDef = CHARACTERS[me.characterKey];
       me.skillCooldownUntil = now + charDef.cooldown;
+
       const f = room.faller;
+      const b = room.blocker;
+
       if (me.role === "faller") {
         switch (me.characterKey) {
-          case "roh":  f.y = Math.min(f.y + 150, VICTORY_Y - 10); f.vy = Math.max(f.vy, 3); break;
-          case "lee":  f.invincibleUntil = now + 3000; break;
-          case "moon": f.slowedUntil = now + 5000; f.vy = Math.min(f.vy, MAX_VY_SLOWED); break;
-          case "yoon": room.platforms = []; break;
+          case "roh": // Instant dash down 6 units
+            f.pos.y = Math.max(f.pos.y - 6, VICTORY_Y + 0.5);
+            f.vel.y = MAX_FALL;
+            break;
+          case "lee": // 3s invincible
+            f.invincibleUntil = now + 3000;
+            break;
+          case "moon": // 5s slow fall
+            f.slowedUntil = now + 5000;
+            f.vel.y = Math.max(f.vel.y, MAX_FALL * 0.22);
+            break;
+          case "yoon": // Teleport near ground
+            f.pos.y = 1.5;
+            f.pos.x = 0;
+            f.pos.z = 0;
+            f.vel.y = 0;
+            break;
         }
       } else {
         switch (me.characterKey) {
-          case "kim":
-            if (room.platforms.length < MAX_PLATFORMS) {
-              room.platforms.push({ id: `sk-${now}`, x: Math.max(125, Math.min(GAME_WIDTH - 125, f.x + 20)), y: Math.min(f.y + 90, GAME_HEIGHT - 60), width: 250, expiresAt: now + PLATFORM_NORMAL_MS, isIron: false });
+          case "kim": { // Shockwave — strong knockup if faller within 7 units
+            const d = dist3(b.pos, f.pos);
+            if (d <= 7 && f.invincibleUntil <= now) {
+              f.vel.y = KNOCKUP_BASE * 1.6;
+              const dx = f.pos.x - b.pos.x, dz = f.pos.z - b.pos.z;
+              const hl = Math.sqrt(dx * dx + dz * dz) || 1;
+              f.vel.x += (dx / hl) * 0.15;
+              f.vel.z += (dz / hl) * 0.15;
             }
+            b.attackingUntil = now + 600;
             break;
-          case "han":
-            for (const [i, xPos] of ([100, 250, 400] as const).entries()) {
-              if (room.platforms.length >= MAX_PLATFORMS) break;
-              room.platforms.push({ id: `sk-${now}-${i}`, x: xPos, y: Math.min(f.y + 70 + i * 80, GAME_HEIGHT - 60), width: PLATFORM_WIDTH, expiresAt: now + PLATFORM_NORMAL_MS, isIron: false });
+          }
+          case "han": { // Dash to faller position + knockup
+            const offset = 1.8;
+            const dx = f.pos.x - b.pos.x, dz = f.pos.z - b.pos.z;
+            const hl = Math.sqrt(dx * dx + dz * dz) || 1;
+            b.pos.x = f.pos.x - (dx / hl) * offset;
+            b.pos.z = f.pos.z - (dz / hl) * offset;
+            b.pos.y = f.pos.y;
+            if (f.invincibleUntil <= now) {
+              f.vel.y = KNOCKUP_BASE * 1.4;
+              f.vel.x += (dx / hl) * 0.12;
+              f.vel.z += (dz / hl) * 0.12;
             }
+            b.attackingUntil = now + 500;
             break;
-          case "chun": f.frozenUntil = now + 2500; f.vy = 0; f.vx = 0; break;
-          case "park": me.ironFistPending = true; break;
+          }
+          case "chun": // Gravity reversal 2s
+            f.gravReversedUntil = now + 2000;
+            f.vel.y = 0;
+            break;
+          case "park": // Power buff next attack
+            b.powerBuffActive = true;
+            break;
         }
       }
       broadcast(room);
@@ -326,11 +433,9 @@ export function attachGameServer(httpServer: HttpServer): void {
       if (!room.players.every(p => p.ready)) { broadcast(room); return; }
       if (room.phase === "match-end") {
         room.scores = { faller: 0, blocker: 0 };
-        room.currentRound = 1;
-        room.matchWinner = null;
+        room.currentRound = 1; room.matchWinner = null;
         for (const p of room.players) { p.role = null; p.characterKey = null; p.ready = false; }
-        room.phase = "select";
-        broadcast(room);
+        room.phase = "select"; broadcast(room);
       } else {
         startRound(room);
       }
@@ -343,8 +448,7 @@ export function attachGameServer(httpServer: HttpServer): void {
       room.players = room.players.filter(p => p.socketId !== socket.id);
       if (room.players.length === 0) { rooms.delete(room.code); return; }
       room.phase = "waiting";
-      room.scores = { faller: 0, blocker: 0 };
-      room.currentRound = 1;
+      room.scores = { faller: 0, blocker: 0 }; room.currentRound = 1;
       for (const p of room.players) { p.role = null; p.characterKey = null; p.ready = false; }
       for (const p of room.players) {
         io.to(p.socketId).emit("opponent_disconnected");

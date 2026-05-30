@@ -1,0 +1,2 @@
+- [R3F in Vite monorepo](r3f-vite-setup.md) — @types/three needed as devDep; rotation goes on mesh not geometry/material props.
+- [Multiplayer 3D physics](multiplayer-3d-physics.md) — terrain shared as constant in both frontend types.ts and server gameServer.ts; one-shot events (jump, attack) vs continuous input events.

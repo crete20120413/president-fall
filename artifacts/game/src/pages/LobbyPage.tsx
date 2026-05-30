@@ -103,22 +103,22 @@ export default function LobbyPage({ gameState, errorMsg, onClearError, opponentL
       <div className="mt-16 w-full max-w-2xl grid grid-cols-2 gap-4 text-sm">
         <div className="bg-card/50 border border-red-900/40 rounded-xl p-4">
           <div className="text-red-400 font-bold mb-2">⬇ 낙하팀</div>
-          <p className="text-muted-foreground leading-relaxed">화면 아래에 도달하면 승리. 방향키로 이동하고 스킬로 플랫폼을 돌파하세요.</p>
+          <p className="text-muted-foreground leading-relaxed">3D 오픈 월드 아레나에서 지면에 도달하면 승리. WASD로 이동하며 3단계 지형을 통과하세요.</p>
           <div className="mt-3 space-y-1 text-xs text-muted-foreground/70">
-            <div>노무현 — 봉하마을: 순간 낙하</div>
-            <div>이재명 — 진격: 무적 통과</div>
-            <div>문재인 — 평화: 낙하 감속</div>
-            <div>윤석열 — 계엄령: 전체 플랫폼 파괴</div>
+            <div>노무현 — 봉하마을: 즉시 6칸 낙하</div>
+            <div>이재명 — 진격: 3초간 넉백 무효</div>
+            <div>문재인 — 평화: 5초간 낙하 감속</div>
+            <div>윤석열 — 계엄령: 지면 근처로 순간이동</div>
           </div>
         </div>
         <div className="bg-card/50 border border-blue-900/40 rounded-xl p-4">
-          <div className="text-blue-400 font-bold mb-2">🛡 방어팀</div>
-          <p className="text-muted-foreground leading-relaxed">45초 버티면 승리. 캔버스를 클릭해 플랫폼을 설치하고 낙하를 막으세요.</p>
+          <div className="text-blue-400 font-bold mb-2">🥊 방어팀</div>
+          <p className="text-muted-foreground leading-relaxed">60초 버티면 승리. WASD로 이동하고 점프(스페이스)로 지형을 오르며 낙하자를 직접 때려 위로 올리세요!</p>
           <div className="mt-3 space-y-1 text-xs text-muted-foreground/70">
-            <div>김대중 — 햇볕정책: 넓은 플랫폼</div>
-            <div>한동훈 — 수사개시: 3개 동시 설치</div>
-            <div>전두환 — 쿠데타: 낙하 정지</div>
-            <div>박정희 — 철권통치: 20초 플랫폼</div>
+            <div>김대중 — 햇볕정책: 충격파 범위 넉업</div>
+            <div>한동훈 — 수사개시: 순간이동 후 강타</div>
+            <div>전두환 — 쿠데타: 2초간 중력 역전</div>
+            <div>박정희 — 철권통치: 다음 공격 3배 위력</div>
           </div>
         </div>
       </div>
