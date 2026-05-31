@@ -6,28 +6,30 @@ import { logger } from "../lib/logger";
 const GRAVITY = -0.008;
 const MAX_FALL = -0.42;
 const MOVE_SPEED = 0.17;
+const BLOCKER_MOVE_SPEED = 0.19;        // blocker is slightly faster
 const JUMP_FORCE = 0.32;
-const KNOCKUP_BASE = 0.38;
+const KNOCKUP_BASE = 0.48;             // stronger knockup
 const ATTACK_RANGE = 4.0;
 const BASIC_ATTACK_CD = 1100;
+const FALLER_ATTACK_CD = 1400;         // faller attack slower
 const ROUND_DURATION = 60;
 const ARENA_HALF = 22;
 const FRAME_MS = Math.round(1000 / 30);
-const FALL_WIN_Y = -2.5; // faller goes below this → faller wins (fell off platform edge)
+const FALL_WIN_Y = -2.5;
 
-// --- Single platform ---
-const PLATFORM = { cx: 0, cy: 0, cz: 0, hw: 11, hh: 0.5, hd: 11 };
+// --- Single platform (slightly larger = harder for faller) ---
+const PLATFORM = { cx: 0, cy: 0, cz: 0, hw: 13, hh: 0.5, hd: 13 };
 // top surface at Y = PLATFORM.cy + PLATFORM.hh = 0.5
 
 export const CHARACTERS = {
-  roh:  { name: "노무현", side: "faller",  skillName: "봉하마을",  skillDesc: "즉시 6칸 아래로 순간 낙하",     cooldown: 14000 },
-  lee:  { name: "이재명", side: "faller",  skillName: "진격",      skillDesc: "3초간 넉백 무효 (무적)",        cooldown: 20000 },
-  moon: { name: "문재인", side: "faller",  skillName: "평화",      skillDesc: "4초간 이동속도 2배 증가",       cooldown: 12000 },
-  yoon: { name: "윤석열", side: "faller",  skillName: "계엄령",    skillDesc: "2초간 낙하 속도 3배 가속",     cooldown: 20000 },
-  kim:  { name: "김대중", side: "blocker", skillName: "햇볕정책",  skillDesc: "7칸 이내 충격파 — 강제 넉업",  cooldown: 10000 },
-  han:  { name: "한동훈", side: "blocker", skillName: "수사개시",  skillDesc: "낙하자에게 순간이동 후 강타",   cooldown: 15000 },
-  chun: { name: "전두환", side: "blocker", skillName: "쿠데타",    skillDesc: "2초간 낙하자 중력 역전 (위로)", cooldown: 20000 },
-  park: { name: "박정희", side: "blocker", skillName: "철권통치",  skillDesc: "다음 공격 3배 넉업력",          cooldown: 12000 },
+  roh:  { name: "노무현", side: "faller",  skillName: "봉하마을",  skillDesc: "이동 방향으로 즉시 돌진",       cooldown: 14000 },
+  lee:  { name: "이재명", side: "faller",  skillName: "진격",      skillDesc: "2초간 넉백 무효 (무적)",        cooldown: 20000 },
+  moon: { name: "문재인", side: "faller",  skillName: "평화",      skillDesc: "2.5초간 이동속도 2배 증가",     cooldown: 12000 },
+  yoon: { name: "윤석열", side: "faller",  skillName: "계엄령",    skillDesc: "1.5초간 낙하 속도 3배 가속",    cooldown: 20000 },
+  kim:  { name: "김대중", side: "blocker", skillName: "햇볕정책",  skillDesc: "7칸 이내 충격파 — 강제 넉업",  cooldown: 8000 },
+  han:  { name: "한동훈", side: "blocker", skillName: "수사개시",  skillDesc: "낙하자에게 순간이동 후 강타",  cooldown: 12000 },
+  chun: { name: "전두환", side: "blocker", skillName: "쿠데타",    skillDesc: "2.5초간 낙하자 중력 역전",      cooldown: 16000 },
+  park: { name: "박정희", side: "blocker", skillName: "철권통치",  skillDesc: "다음 공격 3배 넉업력",          cooldown: 10000 },
 } as const;
 
 export type CharacterKey = keyof typeof CHARACTERS;
@@ -237,9 +239,9 @@ export function attachGameServer(httpServer: HttpServer): void {
         b.respawnAt = 0;
       }
     } else {
-      // --- Blocker: horizontal ---
-      b.vel.x = (bi.left ? -1 : bi.right ? 1 : 0) * MOVE_SPEED;
-      b.vel.z = (bi.forward ? -1 : bi.back ? 1 : 0) * MOVE_SPEED;
+      // --- Blocker: horizontal (faster) ---
+      b.vel.x = (bi.left ? -1 : bi.right ? 1 : 0) * BLOCKER_MOVE_SPEED;
+      b.vel.z = (bi.forward ? -1 : bi.back ? 1 : 0) * BLOCKER_MOVE_SPEED;
 
       // Blocker gravity
       b.vel.y = Math.max(b.vel.y + GRAVITY, MAX_FALL);
@@ -385,16 +387,16 @@ export function attachGameServer(httpServer: HttpServer): void {
 
       const d = dist3(f.pos, b.pos);
       f.attackingUntil = now + 350;
-      f.attackCooldownUntil = now + BASIC_ATTACK_CD;
+      f.attackCooldownUntil = now + FALLER_ATTACK_CD;
 
       if (d <= ATTACK_RANGE && b.respawnAt === 0) {
-        // Push blocker horizontally away from faller (toward platform edge)
+        // Push blocker horizontally (weaker than blocker's knockup)
         const dx = b.pos.x - f.pos.x;
         const dz = b.pos.z - f.pos.z;
         const hl = Math.sqrt(dx * dx + dz * dz) || 1;
-        b.vel.x += (dx / hl) * 0.40;
-        b.vel.z += (dz / hl) * 0.40;
-        b.vel.y += 0.08;
+        b.vel.x += (dx / hl) * 0.22;
+        b.vel.z += (dz / hl) * 0.22;
+        b.vel.y += 0.05;
       }
       broadcast(room);
     });
@@ -423,14 +425,14 @@ export function attachGameServer(httpServer: HttpServer): void {
             f.vel.z = (dashZ / dl) * 0.85;
             break;
           }
-          case "lee": // 3s invincible
-            f.invincibleUntil = now + 3000;
+          case "lee": // 2s invincible
+            f.invincibleUntil = now + 2000;
             break;
-          case "moon": // 4s speed boost
-            f.speedBoostedUntil = now + 4000;
+          case "moon": // 2.5s speed boost
+            f.speedBoostedUntil = now + 2500;
             break;
-          case "yoon": // 2s fast fall (3× speed)
-            f.fastFallUntil = now + 2000;
+          case "yoon": // 1.5s fast fall (3× speed)
+            f.fastFallUntil = now + 1500;
             f.vel.y = MAX_FALL * 3.0;
             break;
         }
@@ -464,8 +466,8 @@ export function attachGameServer(httpServer: HttpServer): void {
             b.attackingUntil = now + 500;
             break;
           }
-          case "chun": // Gravity reversal 2s
-            f.gravReversedUntil = now + 2000;
+          case "chun": // Gravity reversal 2.5s
+            f.gravReversedUntil = now + 2500;
             f.vel.y = 0;
             break;
           case "park": // Power buff next attack

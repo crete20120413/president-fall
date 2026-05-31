@@ -106,9 +106,9 @@ export default function LobbyPage({ gameState, errorMsg, onClearError, opponentL
           <p className="text-muted-foreground leading-relaxed">플랫폼 가장자리 밖으로 떨어지면 승리! 방어팀을 E키로 밀어내며 탈출하세요. 방어팀 공격을 피해 플랫폼 끝까지 달려가세요!</p>
           <div className="mt-3 space-y-1 text-xs text-muted-foreground/70">
             <div>노무현 — 봉하마을: 이동 방향으로 즉시 돌진</div>
-            <div>이재명 — 진격: 3초간 넉백 무효</div>
-            <div>문재인 — 평화: 4초간 이동속도 2배</div>
-            <div>윤석열 — 계엄령: 2초간 낙하 속도 3배</div>
+            <div>이재명 — 진격: 2초간 넉백 무효</div>
+            <div>문재인 — 평화: 2.5초간 이동속도 2배</div>
+            <div>윤석열 — 계엄령: 1.5초간 낙하 속도 3배</div>
           </div>
         </div>
         <div className="bg-card/50 border border-blue-900/40 rounded-xl p-4">
@@ -117,7 +117,7 @@ export default function LobbyPage({ gameState, errorMsg, onClearError, opponentL
           <div className="mt-3 space-y-1 text-xs text-muted-foreground/70">
             <div>김대중 — 햇볕정책: 충격파 범위 넉업</div>
             <div>한동훈 — 수사개시: 순간이동 후 강타</div>
-            <div>전두환 — 쿠데타: 2초간 중력 역전</div>
+            <div>전두환 — 쿠데타: 2.5초간 중력 역전</div>
             <div>박정희 — 철권통치: 다음 공격 3배 위력</div>
           </div>
         </div>
